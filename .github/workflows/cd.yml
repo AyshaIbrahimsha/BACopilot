@@ -1,0 +1,78 @@
+name: CD
+
+# main → dev (automatic) → staging (automatic after smoke) → prod (manual approval via GitHub environment)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC federation to Azure - no stored credentials
+
+env:
+  API_IMAGE: bacopilot-api
+  WEB_IMAGE: bacopilot-web
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: dev
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build & push images (ACR Tasks, signed SBOM)
+        run: |
+          az acr build -r "${{ vars.ACR_NAME }}" -t "$API_IMAGE:${{ steps.meta.outputs.tag }}" backend
+          az acr build -r "${{ vars.ACR_NAME }}" -t "$WEB_IMAGE:${{ steps.meta.outputs.tag }}" \
+            --build-arg NEXT_PUBLIC_API_URL="${{ vars.API_URL }}" \
+            --build-arg NEXT_PUBLIC_ENTRA_CLIENT_ID="${{ vars.WEB_CLIENT_ID }}" \
+            --build-arg NEXT_PUBLIC_ENTRA_TENANT_ID="${{ vars.AZURE_TENANT_ID }}" \
+            --build-arg NEXT_PUBLIC_API_SCOPE="${{ vars.API_SCOPE }}" frontend
+      - name: Image vulnerability scan
+        run: |
+          az acr login -n "${{ vars.ACR_NAME }}"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.0 image \
+            --severity HIGH,CRITICAL --exit-code 1 "${{ vars.ACR_NAME }}.azurecr.io/$API_IMAGE:${{ steps.meta.outputs.tag }}"
+
+  deploy:
+    needs: build
+    strategy:
+      max-parallel: 1
+      matrix:
+        target: [dev, staging, prod]
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.target }} # prod has required reviewers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Infrastructure (what-if gate, then deploy)
+        run: |
+          az deployment group what-if -g "${{ vars.RESOURCE_GROUP }}" -f infra/main.bicep \
+            -p infra/${{ matrix.target }}.parameters.json \
+            -p apiImage="${{ vars.ACR_NAME }}.azurecr.io/$API_IMAGE:${{ needs.build.outputs.tag }}" \
+               webImage="${{ vars.ACR_NAME }}.azurecr.io/$WEB_IMAGE:${{ needs.build.outputs.tag }}"
+          az deployment group create -g "${{ vars.RESOURCE_GROUP }}" -f infra/main.bicep \
+            -p infra/${{ matrix.target }}.parameters.json \
+            -p apiImage="${{ vars.ACR_NAME }}.azurecr.io/$API_IMAGE:${{ needs.build.outputs.tag }}" \
+               webImage="${{ vars.ACR_NAME }}.azurecr.io/$WEB_IMAGE:${{ needs.build.outputs.tag }}"
+      - name: Database migrations (Container Apps job inside the VNet; image pinned by the Bicep deploy above)
+        run: |
+          az containerapp job start -g "${{ vars.RESOURCE_GROUP }}" -n "caj-bacopilot-${{ matrix.target }}-migrate"
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 20); do
+            curl -fsS "${{ vars.API_URL_ROOT }}/ready" && exit 0; sleep 6;
+          done; exit 1

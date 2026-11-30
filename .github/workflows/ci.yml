@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: bacopilot, POSTGRES_PASSWORD: bacopilot, POSTGRES_DB: bacopilot }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U bacopilot" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check app tests && ruff format --check app tests migrations
+      - name: Type check
+        run: mypy app
+      - name: Unit & API tests (SQLite, fake LLM)
+        run: pytest -q --maxfail=1
+      - name: Migrations apply cleanly on PostgreSQL 16
+        env: { BAC_DATABASE_URL: "postgresql+asyncpg://bacopilot:bacopilot@localhost:5432/bacopilot" }
+        run: alembic upgrade head && alembic downgrade base && alembic upgrade head
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+        env: { NEXT_PUBLIC_AUTH_DISABLED: "true" }
+
+  security:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Python SAST (bandit)
+        run: pipx run bandit -q -r backend/app --severity-level medium
+      - name: Dependency audit
+        run: |
+          pip install ./backend pip-audit && pip-audit --skip-editable
+          cd frontend && npm audit --omit=dev --audit-level=high
+      - name: IaC scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with: { scan-type: config, scan-ref: infra, severity: "HIGH,CRITICAL", exit-code: "1" }

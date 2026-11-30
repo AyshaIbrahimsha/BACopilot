@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "env": { "value": "dev" },
+    "entraTenantId": { "value": "<tenant-id>" },
+    "entraApiAudience": { "value": "api://<api-client-id>" },
+    "azureOpenAiAccountName": { "value": "<aoai-account>" },
+    "apiImage": { "value": "<acr>.azurecr.io/bacopilot-api:latest" },
+    "webImage": { "value": "<acr>.azurecr.io/bacopilot-web:latest" },
+    "webOrigin": { "value": "https://<web-fqdn>" },
+    "postgresAdminPassword": {
+      "reference": {
+        "keyVault": { "id": "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<bootstrap-kv>" },
+        "secretName": "postgres-admin-password"
+      }
+    }
+  }
+}

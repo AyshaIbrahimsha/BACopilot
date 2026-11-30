@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/.env
+backend/.data/
+
+# Node
+node_modules/
+frontend/.next/
+frontend/.env.local
+frontend/next-env.d.ts
+*.tsbuildinfo
+
+# IaC
+infra/**/*.parameters.local.json
+
+# Secrets and certificates: never commit (API keys, database passwords, CA/private keys)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+backend/certs/
+
+# Local data: databases, uploaded client documents, test output, Office lock files
+*.db
+*.sqlite
+*.sqlite3
+.coverage
+htmlcov/
+~$*

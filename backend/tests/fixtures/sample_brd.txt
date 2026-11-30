@@ -1,0 +1,30 @@
+Invoice Financing Portal - Business Requirements Document
+
+1. Introduction
+This document describes the invoice financing capability for corporate banking customers.
+
+2. Scope
+In scope: invoice upload, financing request, status tracking. Out of scope: supply chain finance.
+
+3. Functional Requirements
+
+3.1 Invoice Upload
+The system shall allow corporate users to upload invoices in PDF format up to 20MB.
+Each invoice must be checked for duplicates using invoice number and buyer.
+
+| Field | Mandatory | Format |
+| --- | --- | --- |
+| Invoice Number | Yes | Alphanumeric, max 35 |
+| Amount | Yes | Decimal(18,2) |
+
+3.2 Request Tracking
+Customers can view the status of each financing request.
+
+4. Non Functional Requirements
+The portal shall be available 99.9% of the time during business hours.
+
+5. Business Rules
+Financing is limited to 80% of the invoice value.
+
+6. Assumptions
+Buyers are already onboarded in the core banking system.

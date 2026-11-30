@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/* Avenza dark theme — near-black surfaces, orange accent, rounded heavy display type. */
+@theme {
+  --color-accent: #ff7a1f;
+  --color-accent-strong: #f06a0c;
+  --color-accent-soft: #ffb27a;
+
+  --color-canvas: #0e0e10; /* page background */
+  --color-header: #0b0b0c; /* top bar */
+  --color-band: #18181b; /* secondary bar / sidebar */
+  --color-panel: #161618; /* cards */
+  --color-panel-2: #1f1f23; /* inputs, nested blocks, hover */
+  --color-line: #2a2a2f;
+  --color-line-strong: #3a3a40;
+
+  --color-fg: #f2f2f4;
+  --color-muted: #a6a6ae;
+  --color-subtle: #75757d;
+
+  /* Legacy brand scale kept as aliases so any remaining usages follow the theme. */
+  --color-brand-50: color-mix(in srgb, #ff7a1f 10%, transparent);
+  --color-brand-100: color-mix(in srgb, #ff7a1f 20%, transparent);
+  --color-brand-500: #ff7a1f;
+  --color-brand-600: #ff7a1f;
+  --color-brand-700: #f06a0c;
+}
+
+@theme inline {
+  --font-sans: var(--font-body), "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), system-ui, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, "Cascadia Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ Light theme
+   Utilities read these as CSS variables, so swapping the values re-themes every page.
+   Status shades (300/400) are remapped to darker tones so badges keep contrast on white. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-accent: #f2650a;
+  --color-accent-strong: #d9560a;
+  --color-accent-soft: #fdba8c;
+
+  --color-canvas: #f5f5f7;
+  --color-header: #ffffff;
+  --color-band: #fbfbfc;
+  --color-panel: #ffffff;
+  --color-panel-2: #f1f1f4;
+  --color-line: #e4e4e9;
+  --color-line-strong: #cfcfd6;
+
+  --color-fg: #17171b;
+  --color-muted: #55555f;
+  --color-subtle: #85858f;
+
+  --color-emerald-300: #047857;
+  --color-emerald-400: #047857;
+  --color-rose-300: #be123c;
+  --color-rose-400: #be123c;
+  --color-amber-300: #b45309;
+  --color-sky-300: #0369a1;
+  --color-violet-300: #6d28d9;
+  --color-red-300: #b91c1c;
+  --color-orange-300: #c2410c;
+  --color-yellow-300: #a16207;
+  --color-yellow-400: #a16207;
+  --color-yellow-900: #fde68a;
+  --color-zinc-300: #3f3f46;
+  --color-zinc-400: #52525b;
+}
+
+/* Smooth switch between themes (not on first paint). */
+:root[data-theme-ready] body,
+:root[data-theme-ready] header,
+:root[data-theme-ready] aside,
+:root[data-theme-ready] section {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+body {
+  @apply bg-canvas text-fg antialiased font-sans;
+}
+
+h1,
+h2,
+h3 {
+  @apply font-display;
+}
+
+input,
+select,
+textarea {
+  @apply bg-panel-2 text-fg;
+}
+
+input::placeholder {
+  @apply text-subtle;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+/* Thin dark scrollbars */
+* {
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+.gherkin-kw {
+  @apply font-bold text-accent;
+}
