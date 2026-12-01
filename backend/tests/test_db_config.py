@@ -19,7 +19,12 @@ def _restore_settings():  # type: ignore[no-untyped-def]
 
 
 def test_no_ca_file_or_sqlite_adds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    _with(monkeypatch, BAC_DATABASE_URL="postgresql+asyncpg://u:p@db.example.com:5432/x?ssl=require")
+    # Explicitly empty: a developer's backend/.env may set a CA file.
+    _with(
+        monkeypatch,
+        BAC_DATABASE_URL="postgresql+asyncpg://u:p@db.example.com:5432/x?ssl=require",
+        BAC_DATABASE_CA_FILE="",
+    )
     assert session.db_connect_args() == {}
     _with(monkeypatch, BAC_DATABASE_URL="sqlite+aiosqlite:///x.db", BAC_DATABASE_CA_FILE="certs/ca.pem")
     assert session.db_connect_args() == {}

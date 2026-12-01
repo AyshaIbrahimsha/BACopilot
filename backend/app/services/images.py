@@ -11,6 +11,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import delete, select
@@ -21,6 +22,7 @@ from app.services.jobs import JobContext
 from app.services.parsing import parse_document
 from app.services.parsing.model import ParsedSection
 from app.services.storage import get_storage
+from app.services.url_import import fetch_images
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +109,28 @@ async def store_images(
     return order
 
 
+MAX_LINKED_IMAGES = 60  # per web page; pages can link hundreds of icons and thumbnails
+
+
+async def download_linked_images(sections: Sequence[ParsedSection], page_url: str | None) -> tuple[int, int]:
+    """Fill in the bytes of pictures a web page only links to (<img src="...">). Only for documents imported
+    from a link: the page address resolves relative links, and the user asked BA Copilot to read that page.
+    Uploaded HTML files keep only pictures embedded in them. Returns (linked, downloaded)."""
+    pending = [img for sec in sections for img in sec.images if img.url and not img.data]
+    if not pending or not page_url:
+        return len(pending), 0
+    absolute: dict[int, str] = {}
+    for i, img in enumerate(pending):
+        url = urljoin(page_url, img.url or "")
+        if urlsplit(url).scheme in ("http", "https"):
+            absolute[i] = url
+    wanted = list(dict.fromkeys(absolute.values()))[:MAX_LINKED_IMAGES]
+    fetched = await fetch_images(wanted) if wanted else {}
+    for i, img in enumerate(pending):
+        img.data = fetched.get(absolute.get(i, ""), b"")
+    return len(pending), len(fetched)
+
+
 def align_sections(
     parsed: Sequence[ParsedSection], existing: Sequence[DocumentSection]
 ) -> list[tuple[uuid.UUID | None, ParsedSection]]:
@@ -134,11 +158,14 @@ async def extract_document_images(ctx: JobContext, *, document_id: uuid.UUID) ->
         doc = await s.get(Document, document_id)
         if doc is None:
             raise ValueError("Document not found")
-        storage_uri, filename = doc.storage_uri, doc.filename
+        storage_uri, filename, source_url = doc.storage_uri, doc.filename, doc.source_url
     await ctx.progress(10, "Reading document")
     data = await get_storage().get(storage_uri)
     await ctx.progress(30, "Extracting screens and images")
     parsed = await parse_document(data, filename)
+    linked, _ = await download_linked_images(parsed.sections, source_url)
+    if linked:
+        await ctx.progress(60, f"Downloaded images linked from the page ({linked} found)")
     async with ctx.session_factory() as s:
         doc = await s.get(Document, document_id)
         assert doc is not None

@@ -134,7 +134,7 @@ export default function DocumentsPage() {
                     <div className="truncate text-sm font-medium">{d.filename}</div>
                     <div className="truncate text-xs text-muted">
                       {d.doc_type.toUpperCase()} · {(d.size_bytes / 1024).toFixed(0)} KB{d.page_count ? ` · ${d.page_count} pages` : ""}
-                      {d.image_count ? ` · ${d.image_count} screens/images` : ""}
+                      {d.image_count ? ` · ${d.image_count} ${d.image_count === 1 ? "screen/image" : "screens/images"}` : ""}
                       {d.source_url && ` · from ${hostOf(d.source_url)}`}
                     </div>
                   </button>
@@ -167,7 +167,9 @@ export default function DocumentsPage() {
                 <Button variant="secondary" onClick={() => gapJob.mutate(selected.id)} loading={gapJob.isPending}>
                   Run gap analysis
                 </Button>
-                {selected.image_count == null && ["parsed", "extracted"].includes(selected.status) && (
+                {/* Not extracted yet, or a web page imported before linked images were downloaded. */}
+                {(selected.image_count == null || (selected.image_count === 0 && !!selected.source_url)) &&
+                  ["parsed", "extracted"].includes(selected.status) && (
                   <Button
                     variant="secondary"
                     onClick={() => extractImages.mutate(selected.id)}

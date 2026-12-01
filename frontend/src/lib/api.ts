@@ -165,6 +165,12 @@ export const api = {
         `${p(pid)}/jira/export?${new URLSearchParams(Object.entries(opts).map(([k, v]) => [k, String(v)]))}`,
         "jira-import.csv",
       ),
+    /** ZIP: the Jira CSV + each story's screens (screens/<story key>/) + README with import steps. */
+    jiraBundle: (pid: string, opts: Record<string, boolean>) =>
+      download(
+        `${p(pid)}/jira/export-bundle?${new URLSearchParams(Object.entries(opts).map(([k, v]) => [k, String(v)]))}`,
+        "jira-import-with-screens.zip",
+      ),
     diagram: (pid: string, kind: string) => json<{ kind: string; mermaid: string }>(`${p(pid)}/diagrams/${kind}`),
   },
 };

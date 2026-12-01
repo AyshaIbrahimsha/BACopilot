@@ -340,22 +340,28 @@ def parse_html(data: bytes) -> list[Block]:
                             number=number,
                         )
                     )
+            elif name == "img":
+                flush()
+                blocks.extend(_html_images(child))
             elif name == "table":
                 flush()
                 rows = [[text_of(cell) for cell in tr.find_all(["th", "td"])] for tr in child.find_all("tr")]
                 md = to_markdown_table([r for r in rows if r])
                 if md:
                     blocks.append(Block("table", md))
+                blocks.extend(_html_images(child))
             elif name == "li":
                 flush()
                 text = text_of(child)
                 if text:
                     blocks.append(Block("paragraph", f"- {text}"))
+                blocks.extend(_html_images(child))
             elif name in HTML_TEXT_BLOCKS:
                 flush()
                 text = text_of(child)
                 if text:
                     blocks.append(Block("paragraph", text))
+                blocks.extend(_html_images(child))
             elif name in HTML_INLINE:
                 buffer.append(child.get_text(" "))
             else:
@@ -369,6 +375,51 @@ def parse_html(data: bytes) -> list[Block]:
         blocks.append(Block("heading", page_title[:500], level=1))
 
     walk(root)
+    return blocks
+
+
+_SRCSET_ITEM = re.compile(r"\s*([^\s,]+)(?:\s+(\d+(?:\.\d+)?)([wx]))?\s*(?:,|$)")
+_DATA_URI = re.compile(r"^data:image/[\w.+-]+;base64,(.+)$", re.IGNORECASE | re.DOTALL)
+
+
+def _best_src(img) -> str | None:  # type: ignore[no-untyped-def]
+    """The largest candidate: srcset/data-srcset (by width or density), then lazy-load data-src, then src."""
+    for attr in ("srcset", "data-srcset"):
+        srcset = img.get(attr)
+        if srcset:
+            candidates = [
+                (float(m.group(2) or 1), m.group(1)) for m in _SRCSET_ITEM.finditer(srcset) if m.group(1)
+            ]
+            if candidates:
+                return max(candidates)[1]
+    for attr in ("data-src", "data-original", "src"):
+        value = (img.get(attr) or "").strip()
+        if value and not value.startswith(("javascript:", "about:", "blob:")):
+            return value
+    return None
+
+
+def _html_images(tag) -> list[Block]:  # type: ignore[no-untyped-def]
+    """Pictures in a web page element, in order. Inline data: URIs are decoded here; linked pictures keep their
+    address and are downloaded later through the same SSRF-safe fetcher as the page (only for link imports)."""
+    import base64
+    import binascii
+
+    imgs = [tag] if (tag.name or "").lower() == "img" else tag.find_all("img")
+    blocks: list[Block] = []
+    for img in imgs:
+        src = _best_src(img)
+        if not src:
+            continue
+        alt = re.sub(r"\s+", " ", (img.get("alt") or img.get("title") or "")).strip()[:500]
+        m = _DATA_URI.match(src)
+        if m:
+            try:
+                blocks.append(Block("image", alt, image=base64.b64decode(m.group(1), validate=False)))
+            except (binascii.Error, ValueError):
+                continue
+        elif not src.startswith("data:"):
+            blocks.append(Block("image", alt, image_url=src))
     return blocks
 
 

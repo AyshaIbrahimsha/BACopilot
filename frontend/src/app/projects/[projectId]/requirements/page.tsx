@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { FileText } from "lucide-react";
+import { FileText, Sparkles } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { JobTracker } from "@/components/JobTracker";
@@ -20,8 +20,16 @@ function sectionLabel(ref: string): string {
 /** Drop list bullets the source document had in front of the quoted line ("- Reduce TAT" -> "Reduce TAT"). */
 const cleanQuote = (q: string) => q.trim().replace(/^[-•*–]\s+/, "");
 
+const NO_DOCUMENT = "none";
+
+/** Long file names would stretch the dropdown; the full name is in its tooltip. */
+const shorten = (raw: string, max = 42) => {
+  const name = raw.replace(/\s+/g, " ").trim(); // web-page titles can carry runs of spaces
+  return name.length > max ? `${name.slice(0, max - 1)}…` : name;
+};
+
 const TYPES = [
-  ["", "All"],
+  ["", "All types"],
   ["business", "Business"],
   ["functional", "Functional"],
   ["non_functional", "Non-functional"],
@@ -36,28 +44,60 @@ export default function RequirementsPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const qc = useQueryClient();
   const [type, setType] = useState("");
+  const [doc, setDoc] = useState(""); // "" = all documents, NO_DOCUMENT = requirements without a source document
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [jobId, setJobId] = useState<string | null>(null);
 
   const reqs = useQuery({ queryKey: ["requirements", projectId], queryFn: () => api.requirements.list(projectId) });
+  const docs = useQuery({ queryKey: ["documents", projectId], queryFn: () => api.documents.list(projectId) });
   const byId = useMemo(() => new Map((reqs.data ?? []).map((r) => [r.id, r])), [reqs.data]);
+  const docName = useMemo(() => new Map((docs.data ?? []).map((d) => [d.id, d.filename])), [docs.data]);
+  const multipleDocs = (docs.data?.length ?? 0) > 1;
+
+  // Document filter options: every document with its requirement count, in upload order (oldest first).
+  const docOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of reqs.data ?? []) {
+      const key = r.document_id ?? NO_DOCUMENT;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const list = [...(docs.data ?? [])]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((d) => ({ id: d.id, label: d.filename, count: counts.get(d.id) ?? 0 }));
+    const orphans = counts.get(NO_DOCUMENT) ?? 0;
+    return orphans ? [...list, { id: NO_DOCUMENT, label: "No source document", count: orphans }] : list;
+  }, [reqs.data, docs.data]);
+  // A filter on a document that was since deleted falls back to all documents.
+  useEffect(() => {
+    if (doc && docs.data && !docOptions.some((o) => o.id === doc)) setDoc("");
+  }, [doc, docOptions, docs.data]);
+
+  const inDoc = (r: Requirement) => !doc || (doc === NO_DOCUMENT ? !r.document_id : r.document_id === doc);
   const rows = useMemo(() => {
     const needle = q.toLowerCase();
     return (reqs.data ?? []).filter(
       (r) =>
+        inDoc(r) &&
         (!type || r.req_type === type) &&
         (!needle || `${r.req_key} ${r.title} ${r.description}`.toLowerCase().includes(needle)),
     );
-  }, [reqs.data, type, q]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reqs.data, type, q, doc]);
 
   const update = useMutation({
     mutationFn: ({ id, status }: { id: string; status: Requirement["status"] }) => api.requirements.update(projectId, id, { status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["requirements", projectId] }),
   });
+  // Nothing ticked: all approved functional requirements, limited to the chosen document when one is filtered.
+  const approvedFunctionalIds = (reqs.data ?? [])
+    .filter((r) => r.req_type === "functional" && r.status === "approved" && inDoc(r))
+    .map((r) => r.id);
   const generate = useMutation({
     mutationFn: () =>
-      api.stories.generate(projectId, { requirement_ids: selected.size ? [...selected] : undefined, regenerate: selected.size > 0 }),
+      selected.size
+        ? api.stories.generate(projectId, { requirement_ids: [...selected], regenerate: true })
+        : api.stories.generate(projectId, { requirement_ids: doc ? approvedFunctionalIds : undefined }),
     onSuccess: (r) => setJobId(r.job_id),
   });
 
@@ -91,7 +131,7 @@ export default function RequirementsPage() {
       else selectableRows.forEach((r) => next.add(r.id));
       return next;
     });
-  const approvedFunctional = (reqs.data ?? []).filter((r) => r.req_type === "functional" && selectable(r)).length;
+  const approvedFunctional = approvedFunctionalIds.length;
   const lockedShown = rows.length - selectableRows.length;
   const headerBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -104,28 +144,51 @@ export default function RequirementsPage() {
       actions={
         <>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="rounded-md border border-line-strong px-2 py-1 text-sm" />
-          <select value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border border-line-strong px-2 py-1 text-sm">
+          {docOptions.length > 0 && (
+            <select
+              value={doc}
+              onChange={(e) => setDoc(e.target.value)}
+              aria-label="Filter by document"
+              title={doc ? docOptions.find((o) => o.id === doc)?.label : "Show requirements from every document"}
+              className="max-w-[260px] rounded-md border border-line-strong px-2 py-1 text-sm"
+            >
+              <option value="">All documents ({reqs.data?.length ?? 0})</option>
+              {docOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {shorten(o.label)} ({o.count})
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            aria-label="Filter by requirement type"
+            className="rounded-md border border-line-strong px-2 py-1 text-sm"
+          >
             {TYPES.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
             ))}
           </select>
+          {/* Compact label; the tooltip spells out exactly which requirements will be used. */}
           <Button
             onClick={() => generate.mutate()}
             loading={generate.isPending}
             disabled={!selected.size && approvedFunctional === 0}
+            size="sm"
+            className="whitespace-nowrap"
             title={
               selected.size
-                ? `Generate stories for the ${selected.size} selected approved requirements`
+                ? `Generate stories for the ${selected.size} selected approved requirement${selected.size === 1 ? "" : "s"}`
                 : approvedFunctional
-                  ? `Generate stories for all ${approvedFunctional} approved functional requirements`
-                  : "Approve at least one functional requirement first"
+                  ? `Generate stories for ${approvedFunctional} approved functional requirement${approvedFunctional === 1 ? "" : "s"}${doc ? " in this document" : ""}`
+                  : `Approve at least one functional requirement${doc ? " in this document" : ""} first`
             }
           >
-            {selected.size
-              ? `Generate stories for ${selected.size}`
-              : `Generate stories (${approvedFunctional} approved functional)`}
+            <Sparkles className="h-3.5 w-3.5" />
+            {selected.size ? `Generate stories (${selected.size} selected)` : `Generate stories (${approvedFunctional})`}
           </Button>
         </>
       }
@@ -217,10 +280,17 @@ export default function RequirementsPage() {
                     {r.source_quote && (
                       <div className="mt-1.5 border-l-2 border-line pl-2 text-xs text-muted">
                         <div className="italic">“{cleanQuote(r.source_quote)}”</div>
-                        {r.source_ref && (
+                        {(r.source_ref || (multipleDocs && r.document_id)) && (
                           <div className="mt-0.5 flex items-center gap-1 text-subtle">
                             <FileText className="h-3 w-3 shrink-0" aria-hidden />
-                            <span>{sectionLabel(r.source_ref)}</span>
+                            <span>
+                              {/* With several documents, say which one the quote comes from (unless filtered to one). */}
+                              {multipleDocs && !doc && r.document_id && docName.get(r.document_id) && (
+                                <span className="text-muted">{docName.get(r.document_id)}</span>
+                              )}
+                              {multipleDocs && !doc && r.document_id && docName.get(r.document_id) && r.source_ref && " · "}
+                              {r.source_ref && sectionLabel(r.source_ref)}
+                            </span>
                           </div>
                         )}
                       </div>

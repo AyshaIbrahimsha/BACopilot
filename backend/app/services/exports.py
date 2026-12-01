@@ -3,6 +3,7 @@
 import csv
 import io
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
 from openpyxl import Workbook
@@ -344,11 +345,14 @@ def _jira_text(text: str) -> str:
     return text[: JIRA_TEXT_MAX - 40].rstrip() + "\n\n(truncated - see BA Copilot)"
 
 
-def jira_csv(graph: ProjectGraph, opts: JiraOptions) -> str:
+def jira_csv(
+    graph: ProjectGraph, opts: JiraOptions, screens: Mapping[uuid.UUID, list[str]] | None = None
+) -> str:
     """Jira CSV importer format with the standard fields only: Issue Type, Summary, Description, Epic Name,
     Epic Link, Priority, Labels. Epics carry 'Epic Name'; stories and bugs point at it through 'Epic Link'.
     Fields Jira has no standard column for (acceptance criteria, story points, DoD, test cases) are written
-    into the description using Jira wiki markup."""
+    into the description using Jira wiki markup. `screens` (story id -> file names in the export ZIP) adds a
+    "Screens" section telling the analyst which files to attach."""
     out = io.StringIO()
     writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writerow(JIRA_HEADERS)
@@ -418,6 +422,13 @@ def jira_csv(graph: ProjectGraph, opts: JiraOptions) -> str:
                 for tc in st.test_cases
             )
             parts.append(f"h3. Test cases\n{tcs}")
+        if screens and screens.get(st.id):
+            names = screens[st.id]
+            listing = "\n".join(f"* {n}" for n in names)
+            parts.append(
+                f"h3. Screens\n{len(names)} screen{'' if len(names) == 1 else 's'} to attach from the export ZIP, "
+                f"folder screens/{st.story_key}/:\n{listing}"
+            )
         parts.append(f"h3. Traceability\n{trace} | Story: {st.story_key}")
         write(
             "Story",

@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import delete
 
 from app.db.models import Document, DocumentSection
-from app.services.images import store_images
+from app.services.images import download_linked_images, store_images
 from app.services.jobs import JobContext
 from app.services.parsing import parse_document
 from app.services.storage import get_storage
@@ -25,7 +25,7 @@ async def process_document(ctx: JobContext, *, document_id: uuid.UUID) -> dict:
             raise ValueError("Document not found")
         doc.status, doc.error = "parsing", None
         await s.commit()
-        storage_uri, filename = doc.storage_uri, doc.filename
+        storage_uri, filename, source_url = doc.storage_uri, doc.filename, doc.source_url
 
     await ctx.progress(10, "Downloading")
     data = await get_storage().get(storage_uri)
@@ -43,6 +43,10 @@ async def process_document(ctx: JobContext, *, document_id: uuid.UUID) -> dict:
             await s.commit()
         raise
 
+    # Web pages only link their pictures; fetch them (safely) before the database transaction opens.
+    linked, _ = await download_linked_images(parsed.sections, source_url)
+    if linked:
+        await ctx.progress(60, f"Downloaded images linked from the page ({linked} found)")
     n_images = sum(len(sec.images) for sec in parsed.sections)
     await ctx.progress(80, f"Saving {len(parsed.sections)} sections and {n_images} images")
     async with ctx.session_factory() as s:

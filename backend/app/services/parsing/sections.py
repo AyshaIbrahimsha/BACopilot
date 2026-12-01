@@ -73,9 +73,15 @@ def build_sections(blocks: list[Block]) -> list[ParsedSection]:
 
         sec = current()
         if block.kind == "image":
-            if block.image:
+            if block.image or block.image_url:
                 sec.images.append(
-                    ParsedImage(block.image, block.text, offset=len(sec.content), page=block.page)
+                    ParsedImage(
+                        block.image or b"",
+                        block.text,
+                        offset=len(sec.content),
+                        page=block.page,
+                        url=block.image_url,
+                    )
                 )
             continue
         sec.content_parts.append(block.text)

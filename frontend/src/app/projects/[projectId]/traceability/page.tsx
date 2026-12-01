@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { Download, FileArchive } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import type { RtmRow } from "@/lib/types";
@@ -40,6 +40,7 @@ export default function TraceabilityPage() {
 
   const xlsx = useMutation({ mutationFn: () => api.exports.rtmXlsx(projectId) });
   const jira = useMutation({ mutationFn: () => api.exports.jiraCsv(projectId, jiraOpts) });
+  const jiraBundle = useMutation({ mutationFn: () => api.exports.jiraBundle(projectId, jiraOpts) });
   const s = rtm.data?.summary;
   const [rtmFilter, setRtmFilter] = useState<RtmFilter>("all");
   const rtmRows = (rtm.data?.rows ?? []).filter(RTM_MATCH[rtmFilter]);
@@ -84,10 +85,24 @@ export default function TraceabilityPage() {
               </label>
             ))}
           </div>
-          <Button onClick={() => jira.mutate()} loading={jira.isPending}>
-            <Download className="h-4 w-4" /> Download CSV
-          </Button>
-          <ErrorNote error={jira.error} />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => jira.mutate()} loading={jira.isPending}>
+              <Download className="h-4 w-4" /> Download CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => jiraBundle.mutate()}
+              loading={jiraBundle.isPending}
+              title="ZIP with the same CSV, each story's screens in a folder named after the story, and import steps"
+            >
+              <FileArchive className="h-4 w-4" /> CSV + screens (ZIP)
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-subtle">
+            Jira&apos;s CSV import cannot carry pictures. The ZIP adds each story&apos;s screens in{" "}
+            <span className="font-mono">screens/US-…/</span> to attach after importing; the README explains how.
+          </p>
+          <ErrorNote error={jira.error ?? jiraBundle.error} />
         </Card>
       </div>
 

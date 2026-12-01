@@ -6,12 +6,15 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 export function Button({
   variant = "primary",
+  size = "md",
   loading,
   className,
   children,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "outline" | "danger";
+  /** sm: compact, to sit on one line with inputs and selects in a toolbar. */
+  size?: "sm" | "md";
   loading?: boolean;
 }) {
   return (
@@ -19,7 +22,8 @@ export function Button({
       {...props}
       disabled={props.disabled || loading}
       className={clsx(
-        "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center rounded-lg font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "gap-1.5 px-3 py-1 text-[13px]" : "gap-2 px-3.5 py-2 text-sm",
         variant === "primary" && "bg-accent text-white shadow-[0_0_0_1px_rgba(255,122,31,.4)] hover:bg-accent-strong",
         variant === "secondary" && "border border-line-strong bg-transparent text-fg hover:bg-panel-2",
         variant === "outline" && "border border-line-strong bg-transparent text-accent hover:border-accent",
@@ -28,7 +32,7 @@ export function Button({
         className,
       )}
     >
-      {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className={size === "sm" ? "h-3.5 w-3.5 animate-spin" : "h-4 w-4 animate-spin"} />}
       {children}
     </button>
   );

@@ -173,6 +173,36 @@ async def _get(client: httpx.AsyncClient, url: str, max_bytes: int) -> _Response
     raise UrlImportError("Too many redirects")
 
 
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+IMAGE_CONCURRENCY = 4
+_IMAGE_TYPES = ("image/", "application/octet-stream", "binary/octet-stream")
+
+
+async def fetch_images(urls: list[str], max_bytes: int = MAX_IMAGE_BYTES) -> dict[str, bytes]:
+    """Download pictures an imported web page links to. Each one goes through the same checks as the page
+    (http/https only, public hosts only, every redirect re-checked, size cap). Failures are skipped silently:
+    a missing picture must not fail the import. Returns {url: bytes} for the ones that downloaded."""
+    out: dict[str, bytes] = {}
+    sem = anyio.Semaphore(IMAGE_CONCURRENCY)
+    async with httpx.AsyncClient(
+        timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}
+    ) as client:
+
+        async def one(url: str) -> None:
+            async with sem:
+                try:
+                    resp = await _get(client, url, max_bytes)
+                except UrlImportError:
+                    return
+            if not resp.content_type or resp.content_type.startswith(_IMAGE_TYPES):
+                out[url] = resp.data
+
+        async with anyio.create_task_group() as tg:
+            for url in dict.fromkeys(urls):
+                tg.start_soon(one, url)
+    return out
+
+
 async def fetch_document(url: str, max_bytes: int) -> FetchedDocument:
     async with httpx.AsyncClient(
         timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}

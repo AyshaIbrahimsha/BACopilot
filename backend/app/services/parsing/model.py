@@ -19,14 +19,16 @@ class Block:
     number: str | None = None  # "3.2.1"
     page: int | None = None
     image: bytes | None = None  # images only: the raw embedded bytes
+    image_url: str | None = None  # images only: where a web page links the picture (downloaded later, safely)
 
 
 @dataclass
 class ParsedImage:
-    data: bytes
+    data: bytes  # empty until downloaded when the picture is only linked (url)
     alt: str
     offset: int  # character position in the section content where the image appears
     page: int | None = None
+    url: str | None = None  # linked picture on a web page (may be relative to the page address)
 
 
 @dataclass

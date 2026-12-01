@@ -10,7 +10,7 @@ from app.api.deps import DbSession, ProjectReader
 from app.api.dispatch import audit
 from app.api.schemas import DiagramOut, JobOut, RtmOut, RtmRowOut
 from app.db.models import Job
-from app.services import exports
+from app.services import exports, jira_bundle
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["operations"])
 
@@ -77,6 +77,32 @@ async def jira_export(
         data.encode("utf-8-sig"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{ctx.project.key}-jira-import.csv"'},
+    )
+
+
+@router.get("/jira/export-bundle", response_class=Response)
+async def jira_export_bundle(
+    ctx: ProjectReader,
+    session: DbSession,
+    include_test_cases: bool = True,
+    include_bugs: bool = True,
+) -> Response:
+    """ZIP: the Jira CSV, each story's screens in screens/<story key>/, and a README with import steps."""
+    graph = await exports.load_graph(session, ctx.project.id)
+    opts = exports.JiraOptions(
+        include_test_cases=include_test_cases,
+        include_bugs=include_bugs,
+        project_label=f"bac-{ctx.project.key.lower()}",
+    )
+    data, summary = await jira_bundle.build_bundle(session, ctx.project, graph, opts)
+    await audit(session, ctx, "export.jira_bundle", "project", ctx.project.id, summary)
+    await session.commit()
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{ctx.project.key}-jira-import-with-screens.zip"'
+        },
     )
 
 

@@ -152,6 +152,7 @@ Design points
 | GET/PATCH | `/projects/{id}/gaps[/{gap}]` | viewer/editor | list / resolve / dismiss |
 | GET | `/projects/{id}/rtm` · `/rtm/export` | viewer | RTM JSON · Excel |
 | GET | `/projects/{id}/jira/export` | viewer | Jira CSV: Issue Type, Summary, Description, Epic Name, Epic Link, Priority, Labels (Epic → Story via Epic Link; failed tests → Bug) |
+| GET | `/projects/{id}/jira/export-bundle` | viewer | ZIP: the Jira CSV (stories list their screens), `screens/<story key>/` folders with each story's screens, and a README with import steps |
 | GET | `/projects/{id}/diagrams/{kind}` | viewer | Mermaid: requirement-hierarchy, traceability, story-breakdown |
 | GET | `/projects/{id}/jobs[/{job}]` | viewer | job status / progress / result |
 
