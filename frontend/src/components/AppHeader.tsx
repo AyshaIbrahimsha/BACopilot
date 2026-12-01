@@ -1,13 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import { ExternalLink, FolderKanban, LayoutDashboard, Menu } from "lucide-react";
+import { FolderKanban, LayoutDashboard, Menu } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { AvenzaWordmark, PoweredByAvenza, ProductWordmark } from "./brand";
 import { ThemeSwitch } from "./theme";
-import { API_URL } from "@/lib/api";
 
 const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({ open: true, toggle: () => {} });
 export const useSidebar = () => useContext(SidebarContext);
@@ -24,14 +23,6 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
   }, []);
   return <SidebarContext.Provider value={{ open, toggle: () => setOpen((o) => !o) }}>{children}</SidebarContext.Provider>;
 }
-
-const apiDocs = (() => {
-  try {
-    return `${new URL(API_URL).origin}/docs`;
-  } catch {
-    return "http://localhost:8000/docs";
-  }
-})();
 
 export function AppHeader() {
   const { toggle } = useSidebar();
@@ -82,15 +73,8 @@ export function AppHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
+          {/* The API reference (backend /docs) is for developers and is not linked here; open it directly. */}
           <ThemeSwitch />
-          <a
-            href={apiDocs}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 whitespace-nowrap rounded-full border border-line-strong px-4 py-2 text-[15px] text-fg hover:bg-panel-2"
-          >
-            <span className="hidden sm:inline">API docs</span> <ExternalLink className="h-3.5 w-3.5" />
-          </a>
         </div>
       </div>
     </header>
