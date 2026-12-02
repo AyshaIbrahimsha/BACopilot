@@ -194,6 +194,7 @@ export interface TestCase {
 
 export interface Gap {
   id: string;
+  document_id: string | null;
   gap_key: string;
   gap_type: string;
   title: string;

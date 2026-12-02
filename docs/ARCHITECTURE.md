@@ -131,7 +131,7 @@ Design points
 | GET | `/health`, `/ready` | — | liveness / readiness (DB ping) |
 | POST/GET | `/projects` | Analyst / any | create (caller becomes owner) / list visible |
 | GET | `/projects/{id}`, `/projects/{id}/stats` | viewer | project + KPI counts |
-| POST | `/projects/{id}/documents` | editor | multipart upload → 202 + job (`auto_extract` default true) |
+| POST | `/projects/{id}/documents` | editor | multipart upload → 202 + job (`auto_extract` default true: parse → extract requirements → gap analysis) |
 | GET | `/projects/{id}/documents[/{doc}]` | viewer | list / detail |
 | GET | `/projects/{id}/documents/{doc}/sections` | viewer | detected hierarchy with tables as markdown |
 | POST | `/projects/{id}/documents/{doc}/extract` | editor | re-run requirement extraction (job) |

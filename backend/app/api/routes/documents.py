@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 import uuid
 from typing import Annotated
@@ -22,6 +23,7 @@ from app.services.storage import get_storage
 from app.services.url_import import UrlImportError, fetch_document
 
 router = APIRouter(prefix="/projects/{project_id}/documents", tags=["documents"])
+log = logging.getLogger(__name__)
 
 READ_CHUNK = 1024 * 1024
 
@@ -32,11 +34,23 @@ def _safe_filename(name: str) -> str:
 
 
 async def _parse_then_extract(ctx: JobContext, *, document_id: uuid.UUID) -> dict:
+    """Upload pipeline: parse -> extract requirements -> gap analysis (one job)."""
     parsed = await process_document(ctx, document_id=document_id)
     extracted = await extract_requirements(ctx, document_id=document_id)
     result: dict = {"parse": parsed, "extraction": extracted}
     if "message" in extracted:
         result["message"] = extracted["message"]  # surfaced by the UI's job tracker
+    # Gaps are found automatically. A failure here must not fail the upload: requirements are already saved,
+    # and the analysis can be re-run from the Documents or Gap Analysis page.
+    await ctx.progress(92, "Looking for gaps, ambiguities and contradictions")
+    try:
+        result["gaps"] = await analyze_gaps(ctx, document_id=document_id)
+    except Exception as exc:  # noqa: BLE001 - reported in the job result instead
+        log.warning("Gap analysis after upload failed for document %s", document_id, exc_info=True)
+        result["gaps"] = {"error": str(exc)[:300]}
+        result.setdefault(
+            "message", "Requirements extracted, but gap analysis failed - run it again from the Gap Analysis page"
+        )
     return result
 
 

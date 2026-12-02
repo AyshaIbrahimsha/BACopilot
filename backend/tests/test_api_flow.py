@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 
 import httpx
+import pytest
 from openpyxl import load_workbook
 
 from tests.conftest import FakeProvider
@@ -38,6 +39,8 @@ async def test_full_pipeline(client: httpx.AsyncClient, fake_llm: FakeProvider) 
     result = await _job_ok(client, pid, job_id)
     assert result["parse"]["sections"] >= 8
     assert result["parse"]["tables"] == 1
+    assert result["gaps"]["gaps"] == 1  # gap analysis runs automatically after extraction
+    assert len((await client.get(f"{API}/projects/{pid}/gaps")).json()) == 1
 
     sections = (await client.get(f"{API}/projects/{pid}/documents/{doc_id}/sections")).json()
     by_title = {s["title"]: s for s in sections}
@@ -214,6 +217,25 @@ async def test_full_pipeline(client: httpx.AsyncClient, fake_llm: FakeProvider) 
     stats = (await client.get(f"{API}/projects/{pid}/stats")).json()
     assert stats["stories"] == 2 and stats["test_cases"] == 6 and stats["open_gaps"] == 1
     assert "ExtractionResult" in fake_llm.calls and "LinkingResult" in fake_llm.calls
+
+
+async def test_gap_analysis_failure_does_not_fail_the_upload(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.routes import documents
+
+    async def broken(ctx, *, document_id):  # type: ignore[no-untyped-def]
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(documents, "analyze_gaps", broken)
+    pid = (await client.post(f"{API}/projects", json={"key": "GAPF", "name": "Gap failure"})).json()["id"]
+    with SAMPLE.open("rb") as fh:
+        r = await client.post(
+            f"{API}/projects/{pid}/documents", files={"file": ("brd.txt", fh, "text/plain")}
+        )
+    result = await _job_ok(client, pid, r.json()["job_id"])  # the job still succeeds
+    assert result["extraction"]["requirements"] > 0 and "model unavailable" in result["gaps"]["error"]
+    assert "gap analysis failed" in result["message"]
 
 
 async def test_rejects_spoofed_extension(client: httpx.AsyncClient) -> None:
